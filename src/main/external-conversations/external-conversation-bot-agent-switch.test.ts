@@ -325,6 +325,33 @@ describe('connector thread agent switch on next inbound message', () => {
     expect(h.link().agent).toBe('codex')
   })
 
+  it('keeps the committed bot switch when a second delivery precedes its admission notice', async () => {
+    const h = await createHarness({ initialAgent: 'claude' })
+    await settleInitialTurn(h)
+    const notice = Promise.withResolvers<Parameters<typeof h.seam.messageAdmitted>[0]>()
+    vi.spyOn(h.seam, 'messageAdmitted').mockImplementationOnce(notice.resolve)
+    h.setBot({ agent: 'codex' })
+
+    expect(await h.seam.send(h.host, SLACK_THREAD, 'first', { text: 'Switch' })).toEqual({
+      outcome: 'accepted'
+    })
+    const first = await notice.promise
+    expect(h.rig.store.getRecord(SESSION)?.provider).toBe('codex')
+    expect(h.link().agent).toBe('claude')
+    expect(await h.seam.send(h.host, SLACK_THREAD, 'second', { text: 'Follow up' })).toEqual({
+      outcome: 'accepted'
+    })
+
+    h.seam.messageAdmitted(first)
+    await eventually(() => {
+      expect(h.link().agent).toBe('codex')
+      expect(h.link().agentSwitchFence).toBe(
+        h.rig.store.getRecord(SESSION)?.providerSwitchedAtFence
+      )
+      expect(h.link().pendingAgentSwitch).toBeUndefined()
+    })
+  })
+
   it('reads the bot agent after delivery awaits so a mid-delivery switch-back does not switch', async () => {
     let switchBackDuringEnsure: (() => void) | undefined
     const h = await createHarness({

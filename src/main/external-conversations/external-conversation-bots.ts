@@ -100,6 +100,8 @@ export async function botChatFor(
               resolve: (record) => {
                 const target = readTarget(bot.botId)
                 const link = findLink(store, key)?.link
+                // The next delivery can see the new provider before its admission updates the link.
+                const pending = link?.pendingAgentSwitch
                 // Links written before agentSwitchFence existed fall back to comparing provider with link.agent.
                 const handSwitched =
                   record.providerSwitchedAtFence !== undefined &&
@@ -127,9 +129,10 @@ export async function botChatFor(
                     linked.workspace
                   )
                 } else if (
-                  link?.pendingAgentSwitch &&
-                  (record.providerSwitchedAtFence !== link.pendingAgentSwitch.baseFence ||
-                    record.stagedTargetSelection?.agent === link.pendingAgentSwitch.agent)
+                  pending &&
+                  (record.stagedTargetSelection?.agent === pending.agent ||
+                    (record.provider !== pending.agent &&
+                      record.providerSwitchedAtFence !== pending.baseFence))
                 ) {
                   writeLinkFact(store, key, { pendingAgentSwitch: undefined }, linked.workspace)
                 }
